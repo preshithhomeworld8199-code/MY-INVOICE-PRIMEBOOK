@@ -1621,4 +1621,229 @@ document.getElementById('bkSaveLink').onclick=()=>{const v=valid();if(!v)return;
 document.getElementById('bkOpenLink').onclick=()=>{const v=valid();if(v)window.open(v,'_blank','noopener')};
 })();
 </script>
+<script>
+/* Backup button: download the file and open the saved Drive folder */
+(function(){
+const original=backupData;
+backupData=function(){let link='';try{link=localStorage.getItem('primebook_drive_link')||''}catch(e){}
+ original();
+ if(link.startsWith('https://drive.google.com/')){window.open(link,'_blank','noopener');toast('Now drag the downloaded backup file into the Drive folder')}
+ else toast('Backup downloaded. Save your Drive link in Settings to open it from here.')};
+})();
+</script>
+<script>
+/* Business Reports, amount in words, payment details */
+(function(){
+const $=id=>document.getElementById(id),page=document.createElement('section');page.className='page hidden';page.id='smart';
+page.innerHTML='<h1>Business Reports</h1><div class="card"><h3>Pending Payments</h3><div id="srDue"></div></div><div class="card"><h3>Low Stock</h3><label>Alert when stock is at or below <input type="number" id="srMin" value="5"></label><div id="srStock"></div></div><div class="card"><h3>Item-wise Sales</h3><label>From <input type="date" id="srFrom"></label> <label>To <input type="date" id="srTo"></label><div id="srItems"></div></div>';
+$('settings').parentElement.appendChild(page);
+const table=(heads,rows)=>rows.length?'<div style="overflow-x:auto"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p>Nothing to show.</p>';
+function draw(){
+ const due=data.invoices.filter(i=>isSale(i)&&+i.due>.004).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+ $('srDue').innerHTML='<p><b>Total pending: '+money(due.reduce((a,i)=>a+(+i.due),0))+'</b></p>'+table(['Bill','Date','Customer','Days old','Balance','Reminder'],due.map(i=>{
+  let ph=String(i.phone||'').replace(/\D/g,'');if(ph.length===10)ph='91'+ph;
+  const msg='Dear '+(i.customerName||'Customer')+', '+money(i.due)+' is pending on bill '+i.no+' dated '+i.date+'. Kindly arrange payment. '+(data.settings.name||'');
+  return[esc(i.no),esc(i.date),esc(i.customerName||'Walk-in'),Math.max(0,Math.floor((new Date(todayLocal())-new Date(i.date))/864e5)),money(i.due),ph.length===12?'<a target="_blank" rel="noopener" href="https://wa.me/'+ph+'?text='+encodeURIComponent(msg)+'">WhatsApp</a>':'No phone']}));
+ const min=+$('srMin').value;$('srStock').innerHTML=table(['Item','Stock','Unit'],data.products.filter(x=>x.stock!=null&&x.stock!==''&&+x.stock<=min).map(x=>[esc(x.name),+x.stock,esc(x.unit||'')]));
+ const f=$('srFrom').value,t=$('srTo').value,sum={};data.invoices.filter(i=>isSale(i)&&(!f||i.date>=f)&&(!t||i.date<=t)).forEach(i=>(i.items||[]).forEach(x=>{if(!x.name)return;const r=sum[x.name]||(sum[x.name]={q:0,a:0});r.q+=+x.qty||0;r.a+=+x.total||0}));
+ $('srItems').innerHTML=table(['Item','Qty sold','Amount with Tax'],Object.entries(sum).sort((a,b)=>b[1].a-a[1].a).map(([n,r])=>[esc(n),Math.round(r.q*1000)/1000,money(r.a)]))}
+['srMin','srFrom','srTo'].forEach(id=>$(id).addEventListener('input',draw));
+const bs=document.querySelector('.nav [data-page=glBalance]'),b=document.createElement('button');b.innerHTML='★ &nbsp; Business Reports';
+b.onclick=()=>{go('smart');document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x===b));draw()};bs.parentElement.appendChild(b);
+/* payment details box in Settings */
+const K='primebook_pay_details',card=document.createElement('div');card.className='card';
+card.innerHTML='<h3>Payment Details on Bill</h3><textarea id="payInfo" rows="4" style="width:100%" placeholder="Bank name, A/c number, IFSC, UPI ID"></textarea><button type="button" class="primary" id="paySave">Save Payment Details</button>';
+$('settings').appendChild(card);
+$('payInfo').value=data.settings.payInfo||localStorage.getItem(K)||'';
+$('paySave').onclick=()=>{try{localStorage.setItem(K,$('payInfo').value)}catch(e){}data.settings.payInfo=$('payInfo').value;persist();toast('Payment details saved')};
+/* amount in words (Indian system) */
+const O=',One,Two,Three,Four,Five,Six,Seven,Eight,Nine,Ten,Eleven,Twelve,Thirteen,Fourteen,Fifteen,Sixteen,Seventeen,Eighteen,Nineteen'.split(','),T=',,Twenty,Thirty,Forty,Fifty,Sixty,Seventy,Eighty,Ninety'.split(',');
+const two=n=>n<20?O[n]:T[Math.floor(n/10)]+(n%10?' '+O[n%10]:'');
+const words=n=>{let out=[];for(const[v,l]of[[1e7,'Crore'],[1e5,'Lakh'],[1e3,'Thousand'],[100,'Hundred']]){if(n>=v){out.push(words(Math.floor(n/v))+' '+l);n%=v}}if(n)out.push(two(n));return out.join(' ')};
+window.amountInWords=a=>{const c=Math.round((+a||0)*100),r=Math.floor(c/100),ps=c%100;return'Rupees '+(words(r)||'Zero')+(ps?' and '+two(ps)+' Paise':'')+' Only'};
+const rp=renderPrint;renderPrint=function(inv){rp(inv);const info=data.settings.payInfo;$('invoicePrintArea').querySelector('table').insertAdjacentHTML('afterend','<p><b>Amount in words:</b> '+amountInWords(inv.total)+'</p>'+(info?'<p style="white-space:pre-line"><b>Payment details:</b>\n'+esc(info)+'</p>':''))};
+})();
+</script>
+<script>
+/* Extra dashboard shortcuts */
+(function(){
+const strip=document.querySelector('.prime-dashboard-strip'),nav=t=>[...document.querySelectorAll('.nav button')].find(b=>b.textContent.includes(t));
+const bsBtn=strip.querySelector('button[onclick="go(\'glBalance\')"]');if(bsBtn)bsBtn.addEventListener('click',()=>{document.getElementById('glbView').value='bs';glRenderBalance()});
+[['NB','New Bill','Create a sales bill',()=>{go('billing');resetBill()}],['QT','Quotation','Prepare a price quote',()=>openQuotation()],
+ ['TB','Trial Balance','Check debit and credit',()=>nav('Trial Balance').click()],['BR','Business Reports','Pending payments, low stock',()=>nav('Business Reports').click()],
+ ['BK','Backup','Download a data backup',()=>backupData()]].forEach(([k,t,d,fn])=>{const b=document.createElement('button');b.type='button';b.innerHTML='<span>'+k+'</span><b>'+t+'</b><small>'+d+'</small>';b.onclick=fn;strip.appendChild(b)});
+})();
+</script>
+<style>
+/* ===== New look: ledger green and marigold ===== */
+@media screen{
+body{--g:#0f6b5c;--line:#dbe3e0}
+body:not(.prime-dark){background:#f2f5f4}
+body .sidebar{background:#103b36!important;border-right:0!important;overflow-y:auto}
+body .sidebar .nav{display:block;overflow:visible;flex:none;height:auto;max-height:none}
+body .nav h4{margin:14px 12px 4px;font-size:12px;font-weight:600;color:#9fc5bd}
+body .nav button{display:block;width:100%;text-align:left;margin:1px 0!important;padding:8px 12px!important;min-height:0!important;border:0!important;border-radius:6px!important;background:transparent!important;box-shadow:none!important;color:#e8f2ef!important;font-size:13.5px}
+body .nav button:hover{background:#1a4e47!important}
+body .nav button.active{background:#f2b63d!important;color:#17302c!important;font-weight:700}
+body .nav button.active *{color:#17302c!important}
+body .main button.primary,body .main .prime-top-btn:last-child{background:var(--g)!important;border-color:var(--g)!important;color:#fff!important;box-shadow:none!important}
+body:not(.prime-dark) .main button.soft{background:#e4f0ed!important;border-color:#c5ddd7!important;color:#0b5146!important}
+body:not(.prime-dark) .main h1,body:not(.prime-dark) .main h3,body:not(.prime-dark) .metric{color:#12322e!important}
+body .main .card,body .main .panel,body .main .stat{border-radius:8px!important;box-shadow:none!important}
+body:not(.prime-dark) .main .card,body:not(.prime-dark) .main .panel{border:1px solid var(--line)!important}
+body:not(.prime-dark) .main th{background:#e8f0ee!important;color:#12322e!important}
+body .main .metric{font-variant-numeric:tabular-nums}
+body .prime-dashboard-strip{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))!important;gap:8px!important}
+body .prime-dashboard-strip button{min-height:0!important;padding:10px!important;box-shadow:none!important}
+body .prime-dashboard-strip small{display:none}
+body .prime-dashboard-strip span{background:#e4f0ed!important;color:#0b5146!important}
+body .dashboard-invoice-grid{gap:14px}
+body .main :focus-visible,body .nav button:focus-visible{outline:3px solid #f2b63d!important;outline-offset:1px}
+}
+</style>
+<script>
+/* Side menu grouped by daily work */
+(function(){
+const nav=document.querySelector('.nav'),all=[...nav.querySelectorAll('button')];
+const find=k=>all.find(b=>b.dataset.page===k||(!b.dataset.page&&b.textContent.includes(k)));
+[['',['dashboard']],['Sales',['billing','quotations','invoices','customers','ledger']],['Purchases',['purchase','purchaseRegisterPage','purchaseLedger','suppliers','supplierLedger']],
+ ['Stock',['addProducts','products']],['Accounts',['vouchers','daybook','glAccounts','glView','accounts','Trial Balance','glBalance']],['Reports and setup',['reports','Business Reports','settings']]]
+.forEach(([title,keys])=>{if(title){const h=document.createElement('h4');h.textContent=title;nav.appendChild(h)}keys.forEach(k=>{const b=find(k);if(b)nav.appendChild(b)})});
+all.filter(b=>![...nav.children].slice(-40).includes(b)).forEach(b=>nav.appendChild(b));
+})();
+</script>
+<style>
+@media screen{
+#saveCust{width:auto!important;height:auto!important;min-height:0!important;margin-right:8px}
+body .nav button{transition:none!important}
+body:not(.prime-dark) #billing .top h1,body:not(.prime-dark) #purchase h1{color:#12322e!important}
+body:not(.prime-dark) #billing .top,body:not(.prime-dark) #billing .card{border-color:#dbe3e0!important;border-top-width:1px!important}
+body:not(.prime-dark) #billing .top{border-left:4px solid #0f6b5c!important;background:#fff!important}
+}
+</style>
+<style>
+@media screen{
+#dashboard .pbKpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 14px}
+#dashboard .pbKpis>*{margin:0!important;min-height:0!important;padding:16px 18px!important;border-radius:8px!important;border:1px solid #dbe3e0!important;border-left:4px solid #0f6b5c!important;box-shadow:none!important}
+#dashboard .pbActions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 14px}
+#dashboard .pbGroup{border:1px solid #dbe3e0;border-radius:8px;background:#fff;padding:14px}
+#dashboard .pbGroup h3{margin:0 0 10px;font-size:14px}
+#dashboard .pbGroup div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#dashboard .pbGroup button{min-height:40px;padding:8px;border:1px solid #c5ddd7;border-radius:6px;background:#f4f9f8;color:#0b5146;font:600 13px inherit;font-family:inherit;cursor:pointer}
+#dashboard .pbGroup button:hover{background:#e4f0ed}
+#dashboard .dashboard-invoice-grid{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(420px,1fr))!important;align-items:start}
+#dashboard .dashboard-invoice-grid>*{margin:0!important;overflow-x:auto}
+body.prime-dark #dashboard .pbGroup{background:#241f3a;border-color:#3a3358}
+}
+@media screen and (max-width:900px){#dashboard .pbKpis,#dashboard .pbActions{grid-template-columns:1fr}#dashboard .dashboard-invoice-grid{grid-template-columns:1fr!important}}
+</style>
+<script>
+/* Organised dashboard */
+(function(){
+const dash=document.getElementById('dashboard'),strip=dash.querySelector('.prime-dashboard-strip');
+const card=id=>{let e=document.getElementById(id);while(e&&!e.parentElement.querySelector('#dashSales,#dashCount,#dashPaid,#dashDue,#dashPurchaseTotal,#dashSupplierCount,.metric~.metric'))e=e.parentElement;
+ e=document.getElementById(id);while(e&&e.parentElement!==dash&&e.parentElement.querySelectorAll('.metric').length<2)e=e.parentElement;return e};
+const metrics=[...dash.querySelectorAll('.metric')],cards=metrics.map(m=>card(m.id)),old=[...new Set(cards.map(c=>c.parentElement))];
+const kpis=document.createElement('div');kpis.className='pbKpis';strip.before(kpis);cards.forEach(c=>kpis.appendChild(c));old.forEach(o=>{if(o!==dash&&!o.children.length)o.remove()});
+const wrap=document.createElement('div');wrap.className='pbActions';strip.before(wrap);
+const btn=[...strip.querySelectorAll('button')],find=t=>btn.find(b=>b.querySelector('b').textContent===t);
+[['Sales and purchases',['New Bill','Quotation','Purchase','Receipt','Payment']],['Accounts',['Day Book','Ledger','Trial Balance','Balance Sheet']],['Reports and safety',['Reports','Business Reports','Backup']]].forEach(([title,names])=>{
+ const g=document.createElement('div');g.className='pbGroup';g.innerHTML='<h3>'+title+'</h3><div></div>';wrap.appendChild(g);
+ names.forEach(n=>{const b=find(n);if(!b)return;b.querySelectorAll('span,small').forEach(x=>x.remove());g.lastChild.appendChild(b)})});
+strip.style.display='none';
+dash.querySelectorAll('.dashboard-quick-actions,#dashLedgerPanel').forEach(e=>e.style.display='none');
+})();
+</script>
+<style>
+/* ===== One consistent layout for every page ===== */
+@media screen{
+body:not(.prime-dark),body:not(.prime-dark) .main{background:#f2f5f4!important}
+body .main .page>.top,body .main .page>.ledger-hero,body .main .page>h1{background:#fff!important;border:1px solid #dbe3e0!important;border-left:4px solid #0f6b5c!important;border-radius:8px!important;padding:14px 18px!important;margin:0 0 14px!important;box-shadow:none!important;min-height:0!important}
+body .main .page>.top h1,body .main .page>h1,body .main .ledger-hero h1,body .main .ledger-hero h2{font-size:22px!important;color:#12322e!important;margin-top:0;letter-spacing:0!important}
+body .main .ledger-hero p,body .main .ledger-hero div{color:#5c716d!important}
+body .main .ledger-hero::before,body .main .ledger-hero::after{display:none!important}
+body .main .page .panel,body .main .page .card,body .main .ledger-select-panel,body .main .ledger-entry-panel{background:#fff!important;border:1px solid #dbe3e0!important;border-radius:8px!important;box-shadow:none!important;margin-bottom:14px!important}
+body .main .cards{gap:12px!important;margin-bottom:14px}
+body .main .cards>*{margin-bottom:0!important}
+body .main #smart .card{padding:16px 18px}
+body .main table th{background:#e8f0ee!important;color:#12322e!important}
+body .main table tbody tr:nth-child(even) td{background-color:#f8fbfa}
+body .main [class*="step"] > [class*="num"],body .main [class*="step-num"],body .main [class*="section-num"]{background:#0f6b5c!important}
+body .main h3{color:#12322e!important}
+body .main label{color:#35524d!important}
+body .main input:focus,body .main select:focus,body .main textarea:focus{border-color:#0f6b5c!important}
+body.prime-dark .main .page>.top,body.prime-dark .main .page>.ledger-hero,body.prime-dark .main .page>h1,body.prime-dark .main .page .panel,body.prime-dark .main .page .card,body.prime-dark .main .ledger-select-panel,body.prime-dark .main .ledger-entry-panel{background:#241f3a!important;border-color:#3a3358!important}
+body.prime-dark .main h1,body.prime-dark .main h2,body.prime-dark .main h3,body.prime-dark .main label,body.prime-dark .main p{color:#e6e2f5!important}
+body.prime-dark .main table th{background:#332c52!important;color:#fff!important}
+body.prime-dark .main table tbody tr:nth-child(even) td{background-color:transparent}
+}
+</style>
+<style>
+@media screen{
+body .main .doc-ico{background:#0f6b5c!important;color:#fff!important}
+body .main .page .panel.doc-card{border-top:1px solid #dbe3e0!important}
+body:not(.prime-dark) #quotations .top h1{color:#12322e!important}
+body .main .ledger-hero [class*="eyebrow"],body .main .ledger-hero small{display:none!important}
+}
+</style>
+<style id="theme">
+@media screen{
+body:not(.prime-dark),body:not(.prime-dark) .main{background:var(--bg)!important;color:var(--text)}
+body .sidebar{background:var(--side)!important;border-right:1px solid var(--line)!important}
+body .sidebar h1,body .sidebar h2,body .sidebar h3,body .sidebar p,body .sidebar small,body .sidebar div{color:var(--sidetext)!important}
+body .nav h4{color:var(--sidetext)!important;opacity:.7}
+body .nav button,body .nav button *{color:var(--sidetext)!important}
+body .nav button:hover{background:var(--hover)!important}
+body .nav button.active{background:var(--main)!important}
+body .nav button.active,body .nav button.active *{color:#fff!important}
+body:not(.prime-dark) .main .page>.top,body:not(.prime-dark) .main .page>.ledger-hero,body:not(.prime-dark) .main .page>h1,body:not(.prime-dark) .main .page .panel,body:not(.prime-dark) .main .page .card,body:not(.prime-dark) .main .ledger-select-panel,body:not(.prime-dark) .main .ledger-entry-panel,body:not(.prime-dark) #dashboard .pbGroup,body:not(.prime-dark) #dashboard .pbKpis>*,body:not(.prime-dark) .main .cards>*,body:not(.prime-dark) .main header,body:not(.prime-dark) .main .prime-topbar{background:var(--box)!important;border-color:var(--line)!important}
+body .main .page>.top,body .main .page>.ledger-hero,body .main .page>h1,body #dashboard .pbKpis>*{border-left:4px solid var(--main)!important}
+body .main button.primary,body .main .prime-top-btn:last-child,body .main .doc-ico{background:var(--main)!important;border-color:var(--main)!important;color:#fff!important}
+body:not(.prime-dark) .main button.soft,body:not(.prime-dark) #dashboard .pbGroup button{background:var(--soft)!important;border-color:var(--line)!important;color:var(--text)!important}
+body:not(.prime-dark) .main h1,body:not(.prime-dark) .main h2,body:not(.prime-dark) .main h3,body:not(.prime-dark) .main .metric,body:not(.prime-dark) .main label{color:var(--text)!important}
+body:not(.prime-dark) .main table th{background:var(--head)!important;color:var(--text)!important}
+body:not(.prime-dark) .main table tbody tr:nth-child(even) td{background-color:var(--box)!important}
+body:not(.prime-dark) .main input,body:not(.prime-dark) .main select,body:not(.prime-dark) .main textarea{background-color:var(--box)!important;border-color:var(--line)!important}
+body .main input:focus,body .main select:focus,body .main textarea:focus{border-color:var(--main)!important}
+body:not(.prime-dark) #vouchers [class*="short"],body:not(.prime-dark) #vouchers [class*="key"]{background:var(--head)!important;color:var(--text)!important}
+body:not(.prime-dark) #vouchers [class*="short"] *,body:not(.prime-dark) #vouchers [class*="key"] *{color:var(--text)!important}
+body:not(.prime-dark) #vouchers [class*="chip"],body:not(.prime-dark) #vouchers [class*="chip"] *{background-color:var(--soft)!important;color:var(--text)!important;border-color:var(--line)!important}
+body .main a{color:var(--main)}
+}
+</style>
+<script>
+/* Colour theme chooser: bg,side,sidetext,main,hover,line,box,soft,head,text */
+(function(){
+const T={'Deep sea':'#eef6f9,#042933,#C7E5F2,#216A85,#093F52,#c4dde8,#ffffff,#e0f0f7,#C7E5F2,#021D24',
+'Grey and maroon':'#f1f3f4,#2f3b40,#ffffff,#7d2434,#45545a,#d8dee0,#ffffff,#f5e9e6,#e6ebec,#1f2b2f',
+'Blue and white':'#f3f6fb,#ffffff,#1e2f4d,#1d5fc4,#e3edfb,#d5deec,#ffffff,#eaf1fc,#e3ecf9,#14233d',
+'Navy':'#f4f5f8,#14213d,#ffffff,#1f3a6e,#27395f,#d9dde7,#ffffff,#e9ecf4,#e4e8f1,#14213d',
+'Grey and teal':'#f1f3f4,#2f3b40,#ffffff,#0f7c80,#45545a,#d8dee0,#ffffff,#e3f1f1,#e6ebec,#1f2b2f',
+'Maroon and cream':'#f8f4ee,#5a1a26,#ffffff,#7d2434,#74303c,#e5d9cf,#fffdf9,#f5e9e6,#f0e2dc,#3a1c20',
+'Forest green':'#f2f5f4,#103b36,#ffffff,#0f6b5c,#1a4e47,#dbe3e0,#ffffff,#e4f0ed,#e8f0ee,#12322e',
+'Black and gold':'#f5f4f1,#181818,#f3e3b5,#6f5410,#303030,#dedad0,#ffffff,#f4eedd,#efe7cf,#1c1a15',
+'Plain white':'#ffffff,#f4f4f5,#222222,#333333,#e6e6e8,#dddddd,#ffffff,#f1f1f2,#f1f1f2,#1d1d1f',
+'Beige':'#f3ecdf,#e6dac3,#3f3428,#7a5c3a,#d9c9a8,#e0d3ba,#fffcf5,#f1e7d3,#ecdfc6,#3f3428'};
+const keys='bg,side,sidetext,main,hover,line,box,soft,head,text'.split(','),K='primebook_theme_v4';
+const set=n=>{T[n].split(',').forEach((c,i)=>document.body.style.setProperty('--'+keys[i],c));try{localStorage.setItem(K,n)}catch(e){}
+ card.querySelectorAll('button').forEach(b=>b.textContent=(b.dataset.t===n?'✓ ':'')+b.dataset.t)};
+const card=document.createElement('div');card.className='card';card.innerHTML='<h3>Colour Theme</h3><p>Click a colour to try it.</p>';
+Object.entries(T).forEach(([n,v])=>{const c=v.split(','),b=document.createElement('button');b.type='button';b.dataset.t=n;
+ b.style.cssText='margin:0 8px 8px 0;padding:10px 14px;border-radius:6px;cursor:pointer;font-weight:600;border:1px solid #bbb;border-left:18px solid '+c[3]+';background:'+c[0]+';color:'+c[9];b.onclick=()=>set(n);card.appendChild(b)});
+const st=document.getElementById('settings');st.firstElementChild.after(card);
+let saved;try{saved=localStorage.getItem(K)}catch(e){}set(T[saved]?saved:'Deep sea');
+})();
+</script>
+<script>
+(function(){const d=document.createElement('div');d.id='devCredit';d.innerHTML='Software developed by<b style="display:block;white-space:nowrap;margin-top:3px;font-size:15px;color:#ffffff">Harshith Vagadiya</b>';
+d.style.cssText='margin-top:auto;padding:10px 12px;font-size:11px;line-height:1.4;flex:none';
+document.querySelector('.sidebar').appendChild(d);const paint=()=>{const c=getComputedStyle(d.parentElement).backgroundColor.match(/\d+/g).map(Number);d.querySelector('b').style.setProperty('color',c[0]+c[1]+c[2]>500?'#093F52':'#ffffff','important')};paint();document.addEventListener('click',paint)})();
+</script>
+<style>
+@media screen{
+body .main [class*="logo"],body .main [class*="brand-mark"],body .main [class*="prime-mark"]{background:var(--main)!important;color:#fff!important}
+body:not(.prime-dark) .main [class*="top"] button:not(.primary):not(.prime-top-btn:last-child),body:not(.prime-dark) .main [class*="search"],body:not(.prime-dark) .main [class*="search"] input{border-color:var(--line)!important;color:var(--text)!important;background-color:var(--box)!important}
+body .nav button.active{box-shadow:inset 4px 0 0 #65A7C2!important}
+}
+</style>
 </body></html>
