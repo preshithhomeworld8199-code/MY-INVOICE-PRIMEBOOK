@@ -1580,4 +1580,45 @@ const ro=uiApplyRowOrder;uiApplyRowOrder=function(k,row){ro(k,row);if(k==='purch
 calculatePurchase();
 })();
 </script>
+<script>
+/* Automatic backup to a chosen folder (e.g. a Google Drive folder) */
+(function(){
+const box=document.createElement('div');box.className='card';
+box.innerHTML='<h3>Automatic Backup Folder</h3><p>Choose a folder inside Google Drive on this computer.</p><button type="button" class="primary" id="bkPick">Choose Backup Folder</button> <button type="button" class="soft" id="bkNow">Backup to Folder Now</button><p id="bkStatus">No folder chosen.</p>';
+document.getElementById('settings').appendChild(box);
+const warn=document.createElement('button');warn.type='button';warn.style.cssText='display:none;position:fixed;right:12px;bottom:12px;z-index:9999;padding:12px 16px;background:#b91c1c;color:#fff;border:0;border-radius:8px;cursor:pointer';document.body.appendChild(warn);
+const say=(t,bad)=>{document.getElementById('bkStatus').textContent=t;warn.textContent='Backup not running. Click to reconnect.';warn.style.display=bad?'block':'none'};
+let dir=null,timer=null,queue=Promise.resolve();
+const store=(mode,fn)=>new Promise((ok,no)=>{const o=indexedDB.open('primebook_backup',1);o.onupgradeneeded=()=>o.result.createObjectStore('s');o.onerror=()=>no(o.error);o.onsuccess=()=>{const r=fn(o.result.transaction('s',mode).objectStore('s'));r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}});
+const empty=()=>!['invoices','purchases','vouchers','products','customers'].some(k=>(data[k]||[]).length);
+async function write(name,text){const f=await dir.getFileHandle(name,{create:true}),w=await f.createWritable();await w.write(text);await w.close()}
+async function run(ask){if(!dir)return;try{
+ let perm=await dir.queryPermission({mode:'readwrite'});if(perm!=='granted'&&ask)perm=await dir.requestPermission({mode:'readwrite'});
+ if(perm!=='granted'){say('Folder access is needed. Click "Backup to Folder Now".',true);return}
+ if(empty()){say('Folder: '+dir.name+'. No data yet, so existing backups were left unchanged.');return}
+ const text=JSON.stringify(data);await write('primebook-backup-latest.json',text);await write('primebook-backup-'+todayLocal()+'.json',text);
+ say('Saved to folder "'+dir.name+'" on '+new Date().toLocaleString())}catch(e){say('Backup FAILED: '+e.message+'. Choose the folder again.',true)}}
+const backup=ask=>queue=queue.then(()=>run(ask));
+document.getElementById('bkPick').onclick=async()=>{if(!window.showDirectoryPicker){alert('Folder backup needs Chrome or Edge on a computer.');return}
+ try{dir=await showDirectoryPicker({mode:'readwrite'})}catch(e){return}
+ try{await store('readwrite',s=>s.put(dir,'dir'))}catch(e){alert('The folder could not be remembered. You may need to choose it again next time.')}backup(true)};
+document.getElementById('bkNow').onclick=()=>dir?backup(true):alert('Choose a backup folder first.');
+warn.onclick=()=>backup(true);
+const old=persist;persist=function(){old();clearTimeout(timer);timer=setTimeout(()=>backup(false),1000)};
+store('readonly',s=>s.get('dir')).then(h=>{if(h){dir=h;backup(false)}}).catch(()=>{});
+})();
+</script>
+<script>
+/* Saved Google Drive folder link */
+(function(){
+const status=document.getElementById('bkStatus'),wrap=document.createElement('div');
+wrap.innerHTML='<label>Drive Folder Link</label><input id="bkLink" placeholder="https://drive.google.com/drive/folders/..." style="width:100%"><p><button type="button" class="soft" id="bkSaveLink">Save Link</button> <button type="button" class="soft" id="bkOpenLink">Open Drive Folder</button></p>';
+status.after(wrap);
+const box=document.getElementById('bkLink'),K='primebook_drive_link';
+try{box.value=localStorage.getItem(K)||''}catch(e){}
+const valid=()=>{const v=box.value.trim();if(v.startsWith('https://drive.google.com/'))return v;alert('Paste a link that starts with https://drive.google.com/')};
+document.getElementById('bkSaveLink').onclick=()=>{const v=valid();if(!v)return;try{localStorage.setItem(K,v);toast('Drive link saved')}catch(e){alert('The link could not be saved.')}};
+document.getElementById('bkOpenLink').onclick=()=>{const v=valid();if(v)window.open(v,'_blank','noopener')};
+})();
+</script>
 </body></html>
