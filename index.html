@@ -1934,4 +1934,41 @@ if(img.getAttribute('src')!==src)img.setAttribute('src',src);img.style.display=s
 paint();setInterval(paint,500);
 })();
 </script>
+<script>
+/* Desktop shortcut (Windows) */
+(function(){
+const card=document.createElement('div');card.className='card';
+card.innerHTML='<h3>Desktop Shortcut (Windows)</h3><p>Choose a logo. Then open the downloaded file once to place the shortcut on your Desktop.</p><div class="actions"><button type="button" class="btn" id="pbCutApp">Download with PrimeBook Logo</button> <button type="button" class="btn" id="pbCutCo">Download with Company Logo</button></div>';
+document.getElementById('settings').appendChild(card);
+function icon(src){return new Promise((ok,fail)=>{const i=new Image();i.onerror=fail;i.onload=()=>{
+const c=document.createElement('canvas');c.width=c.height=256;
+const k=Math.min(256/i.width,256/i.height),w=i.width*k,h=i.height*k;c.getContext('2d').drawImage(i,(256-w)/2,(256-h)/2,w,h);
+const png=atob(c.toDataURL('image/png').split(',')[1]),n=png.length;
+const head=String.fromCharCode(0,0,1,0,1,0,0,0,0,0,1,0,32,0,n&255,n>>8&255,n>>16&255,0,22,0,0,0);
+ok(btoa(head+png))};i.src=src})}
+async function make(src,file){
+const ico=await icon(src),q=t=>"'"+t.replace(/'/g,"''")+"'";
+const web=location.protocol!=='file:',u=new URL(location.href);u.hash='';
+let path=web?u.href:decodeURIComponent(u.pathname).replace(/\//g,'\\');
+if(!web)path=u.host?'\\\\'+u.host+path:path.replace(/^\\/,'');
+const bat=['@echo off','set "PB=%~f0"',
+'powershell -NoProfile -Command "iex ((Get-Content -Raw -Encoding UTF8 -LiteralPath $env:PB) -split \'#PBSTART\')[-1]"',
+'pause','exit /b','#PBSTART',
+"$ErrorActionPreference='Stop'",
+"$dir=Join-Path $env:LOCALAPPDATA 'PrimeBook'",
+'New-Item -ItemType Directory -Force $dir | Out-Null',
+"$ico=Join-Path $dir '"+file+".ico'",
+"[IO.File]::WriteAllBytes($ico,[Convert]::FromBase64String('"+ico+"'))",
+"$desk=[Environment]::GetFolderPath('Desktop')",
+"$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desk 'MY INVOICE PRIMEBOOK.lnk'))",
+web?"$s.TargetPath='explorer.exe'; $s.Arguments="+q('"'+path+'"'):'$s.TargetPath='+q(path),
+'$s.IconLocation="$ico,0"','$s.Save()',
+"Write-Host 'Shortcut created on your Desktop.'"].join('\r\n');
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bat],{type:'application/octet-stream'}));
+a.download='Create '+file+' Shortcut.bat';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+document.getElementById('pbCutApp').onclick=()=>{const l=document.querySelector('.brand img');if(l)make(l.src,'PrimeBook')};
+document.getElementById('pbCutCo').onclick=()=>{const l=data&&data.settings&&data.settings.logo;
+if(l)make(l,'Company');else alert('Upload your company logo in Settings and save it first.')};
+})();
+</script>
 </body></html>
